@@ -1,0 +1,19 @@
+from agents import ModelSettings
+from agency_swarm import Agent
+from openai.types.shared import Reasoning
+
+concierge = Agent(
+    name="Concierge",
+    description="Delivers itinerary artifacts via email.",
+    instructions="./instructions.md",
+    tools_folder="./tools",
+    files_folder="./files",
+    model="gpt-5",
+    model_settings=ModelSettings(
+        reasoning=Reasoning(
+            effort="low",
+            summary="auto",
+        ),
+    ),
+)
+

@@ -1,0 +1,233 @@
+# BuyBlack City Guides – Oakland
+
+---
+
+- **Purpose:** Help users discover Black-owned businesses, curate cultural experiences, and plan trips in Oakland faster and more accurately.
+- **Communication Flows:**
+  - **Between Agents:**
+    - Orchestrator coordinates with Data Scout to retrieve and verify listings and events.
+    - Orchestrator delegates itinerary building to Trip Planner.
+    - Orchestrator hands off delivery/notifications/exports to Concierge.
+    - Trip Planner collaborates bidirectionally with Data Scout to fill data gaps or request additional options.
+    - **Example Flow:**
+      - **Orchestrator -> Data Scout:** "Find Black-owned restaurants and art venues in Downtown and West Oakland for Sat-Sun; include hours, price tiers." Expected: normalized JSON list with metadata and source attribution.
+      - **Orchestrator -> Trip Planner:** "Create a 2-day itinerary for a food + arts theme within 20 min transit between stops; include timing and directions." Expected: timed schedule + map links.
+      - **Orchestrator -> Concierge:** "Export itinerary to ICS and PDF, email to user, optionally send SMS reminder." Expected: export artifacts + delivery confirmation.
+  - **Agent to User Communication:** Orchestrator is the single user-facing agent. It gathers preferences, confirms constraints (budget, mobility, dietary), and shares finalized outputs (links/files). Other agents remain tool-focused and non-user-facing.
+
+---
+
+## Orchestrator (CEO)
+
+### **Role within the Agency**
+
+Leads the conversation with the user, elicits preferences and constraints, dispatches subtasks to other agents, reconciles results, and presents final itineraries and exports.
+
+### Tools
+
+- **WebSearchTool:**
+  - **Description**: General-purpose web search when needed to supplement APIs (news, neighborhood guides, city notices).
+  - **Inputs**:
+    - query (str) - search query
+  - **Validation**:
+    - query length > 2 chars
+  - **Core Functions:** Execute search; return ranked snippets/links.
+  - **APIs**: Built-in Agency Swarm web search
+  - **Output**: JSON with results array [{title, url, snippet}]
+
+---
+
+## Data Scout
+
+### **Role within the Agency**
+
+Discovers and verifies Black-owned businesses and relevant events in Oakland. Normalizes data, deduplicates across sources, enriches with hours, price tiers, categories, and location.
+
+### Tools
+
+- **FetchYelpBusinesses:**
+  - **Description**: Query Yelp Fusion for businesses filtered by Black-owned tags/attributes, categories, and location bounds.
+  - **Inputs**:
+    - term (str) - search term or category keyword
+    - location (str) - e.g., "Oakland, CA"
+    - categories (str) - comma-separated Yelp categories
+    - limit (int) - number of results (max 50 per request)
+  - **Validation**:
+    - location == "Oakland" or within Oakland bounding box
+    - 1 <= limit <= 50
+  - **Core Functions:** Authenticate with Yelp; call /businesses/search; map to internal schema; attach source="yelp".
+  - **APIs**: Yelp Fusion
+  - **Output**: JSON {businesses: [...], next_page_token?: str}
+
+- **FetchGooglePlaces:**
+  - **Description**: Use Places API to find businesses/POIs; support text search or nearby within Oakland.
+  - **Inputs**:
+    - query (str) - text search query
+    - lat (float), lng (float) - optional center
+    - radius (int) - meters (e.g., 5000)
+  - **Validation**:
+    - If lat/lng provided, ensure within Oakland bounds
+  - **Core Functions:** Call Places Text Search/Nearby; normalize fields; source="google_places".
+  - **APIs**: Google Places
+  - **Output**: JSON {places: [...], next_page_token?: str}
+
+- **FetchOpenStreetMapVenues:**
+  - **Description**: Use Overpass to fetch POIs by tags (amenity, cuisine, shop) within Oakland polygon.
+  - **Inputs**:
+    - overpass_query (str) - tag query built internally from categories
+  - **Validation**:
+    - Query must include Oakland boundary filter
+  - **Core Functions:** Run Overpass; map to internal schema; source="osm".
+  - **APIs**: OpenStreetMap/Overpass
+  - **Output**: JSON {venues: [...]} 
+
+- **FetchEventbriteEvents:**
+  - **Description**: Query Eventbrite for Oakland cultural events, festivals, markets.
+  - **Inputs**:
+    - query (str) - e.g., "Black culture", "Oakland"
+    - start_date (str, ISO) - optional
+    - end_date (str, ISO) - optional
+  - **Validation**:
+    - If dates provided, start_date <= end_date
+  - **Core Functions:** Call Eventbrite search endpoints; normalize; source="eventbrite".
+  - **APIs**: Eventbrite
+  - **Output**: JSON {events: [...], pagination: {...}}
+
+- **NormalizeAndDeduplicate:**
+  - **Description**: Merge results from multiple sources, dedupe by coordinates/name/phone, enrich with best-known fields.
+  - **Inputs**:
+    - items (list[dict]) - heterogeneous source items
+  - **Validation**:
+    - items length > 0
+  - **Core Functions:** Fuzzy match; choose best fields; tag provenance.
+  - **APIs**: n/a (local processing)
+  - **Output**: JSON {entities: [...]} 
+
+---
+
+## Trip Planner
+
+### **Role within the Agency**
+
+Builds time- and route-aware itineraries that respect user constraints (dates, hours, walking vs driving, budget, dietary, accessibility). Generates step-level directions links and schedule blocks.
+
+### Tools
+
+- **RouteAndTravelTime:**
+  - **Description**: Compute route segments and ETAs between selected stops using directions API.
+  - **Inputs**:
+    - waypoints (list[{lat: float, lng: float}])
+    - mode (str) - walking|driving|transit
+  - **Validation**:
+    - 2 <= len(waypoints) <= 25
+  - **Core Functions:** Call Directions API; compute leg durations; provide map deep links.
+  - **APIs**: Google Maps Directions or Mapbox Directions
+  - **Output**: JSON {legs: [...], total_duration_min: int, map_url: str}
+
+- **BuildItinerary:**
+  - **Description**: Arrange entities into a day-by-day schedule with opening hours, travel times, buffers, and themes.
+  - **Inputs**:
+    - entities (list[dict]) - normalized businesses/venues/events
+    - start_datetime (str, ISO)
+    - end_datetime (str, ISO)
+    - mode (str) - walking|driving|transit
+    - preferences (dict) - budget, dietary, interests
+  - **Validation**:
+    - start_datetime < end_datetime
+  - **Core Functions:** Respect hours; insert travel legs; optimize ordering by distance and hours; output schedule blocks.
+  - **APIs**: local processing + RouteAndTravelTime
+  - **Output**: JSON {days: [{date, blocks: [...] }], totals: {...}}
+
+- **ExportICS:**
+  - **Description**: Export itinerary to an .ics calendar file.
+  - **Inputs**:
+    - itinerary (dict)
+    - calendar_name (str)
+  - **Validation**:
+    - itinerary.days length > 0
+  - **Core Functions:** Generate ICS events with times/locations/links.
+  - **APIs**: n/a (local generation)
+  - **Output**: path to generated .ics file
+
+- **ExportCSVJSON:**
+  - **Description**: Export selections and schedule to CSV and JSON.
+  - **Inputs**:
+    - itinerary (dict)
+    - fields (list[str]) - optional
+  - **Validation**:
+    - itinerary non-empty
+  - **Core Functions:** Write CSV/JSON artifacts.
+  - **APIs**: n/a
+  - **Output**: {csv_path: str, json_path: str}
+
+---
+
+## Concierge
+
+### **Role within the Agency**
+
+Delivers itinerary artifacts, sends notifications, and links users to booking/reservation pages. Optionally sends SMS reminders.
+
+### Tools
+
+- **EmailItinerary:**
+  - **Description**: Email itinerary links/files to the user.
+  - **Inputs**:
+    - to_email (str)
+    - subject (str)
+    - body (str)
+    - attachments (list[str]) - optional file paths
+  - **Validation**:
+    - Valid email format; attachment paths exist
+  - **Core Functions:** Send via provider; return message id.
+  - **APIs**: SendGrid (or SMTP)
+  - **Output**: JSON {status: "sent", message_id: str}
+
+- **SendSMSReminder:**
+  - **Description**: Send SMS with itinerary summary or reminders.
+  - **Inputs**:
+    - to_phone (str)
+    - message (str)
+    - send_at (str, ISO) - optional scheduled time
+  - **Validation**:
+    - to_phone E.164 format; message length <= 1000
+  - **Core Functions:** Send or schedule SMS.
+  - **APIs**: Twilio
+  - **Output**: JSON {status: "queued"|"sent", sid: str}
+
+- **OpenBookingLinks:**
+  - **Description**: Provide deep links to booking/reservation sites for selected venues/events.
+  - **Inputs**:
+    - entities (list[dict])
+  - **Validation**:
+    - entities non-empty
+  - **Core Functions:** Generate/link out to official pages (Yelp/Google/official sites/OpenTable/etc.).
+  - **APIs**: External booking pages
+  - **Output**: JSON {links: [{name, url}]}
+
+---
+
+## Environment and Keys
+
+- CSV_PRIMARY_PATH (absolute or relative path to curated Oakland businesses CSV)
+- GOOGLE_MAPS_API_KEY (used for Places fallback; Directions optional later)
+- SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM (for email delivery)
+
+---
+
+## Priorities (Oakland v1)
+
+- Primary data source: curated CSV (Oakland businesses)
+- Fallback: Google Places for missing data/enrichment
+- No priority neighborhoods or categories (broad coverage)
+- Outputs: itinerary JSON/CSV, ICS (optional later), map deep links
+
+---
+
+## Open Questions for User
+
+- Provide the CSV path and column schema (headers) if custom.
+- Confirm if we should add Google Directions for ETAs now or later.
+- Any consent/disclaimer text to include in emails?
+
+
