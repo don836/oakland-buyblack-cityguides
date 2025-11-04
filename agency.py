@@ -24,7 +24,7 @@ def create_agency(load_threads_callback=None):
         name="BuyBlack City Guides – Oakland",
         shared_instructions="shared_instructions.md",
         load_threads_callback=load_threads_callback,
-        streaming_on=False,
+        stream=False,
     )
 
     return agency
