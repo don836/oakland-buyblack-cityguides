@@ -7,6 +7,7 @@ data_scout = Agent(
     description="Discovers and verifies Black-owned businesses from curated CSV and Google Places fallback.",
     instructions="./instructions.md",
     tools_folder="./tools",
+    streaming_on=False,
     files_folder="./files",
     model="gpt-5",
     model_settings=ModelSettings(
