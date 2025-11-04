@@ -1,6 +1,4 @@
-from agents import ModelSettings
 from agency_swarm import Agent
-from openai.types.shared import Reasoning
 
 trip_planner = Agent(
     name="Trip Planner",
@@ -10,11 +8,5 @@ trip_planner = Agent(
     streaming_on=False,
     files_folder="./files",
     model="gpt-4o",
-    model_settings=ModelSettings(
-        reasoning=Reasoning(
-            effort="low",
-            summary="auto",
-        ),
-    ),
 )
 

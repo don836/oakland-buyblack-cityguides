@@ -1,6 +1,4 @@
-from agents import ModelSettings
 from agency_swarm import Agent
-from openai.types.shared import Reasoning
 
 data_scout = Agent(
     name="Data Scout",
@@ -10,11 +8,5 @@ data_scout = Agent(
     streaming_on=False,
     files_folder="./files",
     model="gpt-4o",
-    model_settings=ModelSettings(
-        reasoning=Reasoning(
-            effort="medium",
-            summary="auto",
-        ),
-    ),
 )
 
